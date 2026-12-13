@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Radar Hunter Community</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c151a;color:#ecf5ef;font:15px/1.6 system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}h1{font-size:clamp(28px,5vw,48px);line-height:1.1;margin:12px 0}h2{font-size:19px;margin:0 0 12px}small,.muted{color:#a4bbb3}header{padding:24px 0}section{background:#142229;border:1px solid #2b443e;border-radius:14px;padding:18px;margin:16px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:5px;margin:8px 0}input,button{font:inherit;border:1px solid #405d55;border-radius:8px;padding:10px;color:inherit;background:#10201c}button{background:#a4f4bd;color:#10201c;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}a{color:#a4f4bd}article{background:#0e1a20;border:1px solid #32483f;border-radius:10px;padding:14px;overflow-wrap:anywhere}.price{font-size:24px;color:#a4f4bd;font-weight:700}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#status{min-height:25px}details{margin-top:8px}summary{cursor:pointer}li{margin:5px 0}footer{padding:20px 0;color:#a4bbb3}
+</style></head><body><main><header><small>RADAR HUNTER / COMMUNITY · 0.1.1</small><h1>Seu radar de preços.</h1><p class="muted">Coletas de feeds, com origem e histórico. Preço observado não equivale ao preço final no checkout.</p></header>
+<section><h2>Conexão local</h2><label class="field">Token da API (se configurado)<input type="password" id="token" autocomplete="off"></label><button id="refresh">Carregar dados</button><p id="status" role="status"></p></section>
+<section><h2>Fontes RSS autorizadas</h2><form id="sourceForm"><label class="field">Nome<input required id="name" maxlength="80" minlength="2" placeholder="Ex.: Pelando"></label><label class="field">URL HTTPS do feed<input required type="url" id="url" placeholder="Cole o link oficial autorizado"></label><button>Adicionar fonte</button></form><p class="muted">Sincronização manual; intervalo de cinco minutos após cada coleta bem-sucedida.</p><div id="sources" class="grid"></div></section>
+<section><h2>Ofertas observadas</h2><label class="field">Buscar<input type="search" id="search" placeholder="Produto ou fonte"></label><div id="offers" class="grid"></div></section>
+<footer>Dados reais somente quando uma fonte foi cadastrada e sincronizada. O token permanece na memória da página.</footer></main>
+<script>
+const $=id=>document.getElementById(id);
+let items=[];
+const node=(tag,value,cls)=>{const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;return el};
+function status(message){$('status').textContent=message}
+async function api(path,method='GET',body){
+ const token=$('token').value.trim();
+ const response=await fetch('/api/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store'});
+ const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Falha HTTP '+response.status);return data;
+}
+async function busy(btn,fn){btn.disabled=true;try{await fn()}catch(e){status(e.message)}finally{btn.disabled=false}}
+function money(v){return v==null?'Preço não informado':Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+function render(){
+ const area=$('offers');area.replaceChildren();const q=$('search').value.toLocaleLowerCase('pt-BR');
+ const filtered=items.filter(x=>(x.title+' '+x.source_name).toLocaleLowerCase('pt-BR').includes(q));
+ if(!filtered.length)area.append(node('p','Nenhuma oferta encontrada.','muted'));
+ for(const x of filtered){
+  const card=node('article');card.append(node('strong',x.title),node('div',money(x.latest_feed_price_brl),'price'),node('small',x.source_name+' · '+(x.latest_feed_price_at||'sem preço registrado')));
+  try{const url=new URL(x.url);if(['https:','http:'].includes(url.protocol)&&!url.username&&!url.password){const a=node('a','Abrir origem');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';card.append(node('br'),a)}}catch{}
+  const details=node('details'), summary=node('summary','Histórico'),list=node('ul');details.append(summary,list);let loaded=false;
+  details.addEventListener('toggle',async()=>{if(!details.open||loaded)return;try{const rows=await api('offers/'+x.id+'/history');list.replaceChildren(...rows.map(r=>node('li',money(r.price_brl)+' · '+r.observed_at)));if(!rows.length)list.append(node('li','Sem observações'));loaded=true}catch(e){list.replaceChildren(node('li',e.message))}});
+  card.append(details);area.append(card);
+ }
+}
+async function refresh(){
+ const [sources,offers]=await Promise.all([api('sources'),api('offers?limit=500')]);items=offers;
+ const area=$('sources');area.replaceChildren();
+ if(!sources.length)area.append(node('p','Nenhuma fonte cadastrada.','muted'));
+ for(const s of sources){const card=node('article'),btn=node('button','Sincronizar');card.append(node('strong',s.name),node('p',s.last_synced_at?'Última coleta: '+s.last_synced_at:'Ainda não sincronizada','muted'),btn);
+ btn.onclick=()=>busy(btn,async()=>{const result=await api('sources/'+s.id+'/sync','POST');await refresh();status('Coleta concluída: '+result.items_received+' itens; '+result.new_price_observations+' novas observações.')});area.append(card)}
+ render();status(items.length+' oferta(s) carregada(s).');
+}
+$('refresh').onclick=()=>busy($('refresh'),refresh);
+$('search').oninput=render;
+$('sourceForm').onsubmit=e=>{e.preventDefault();busy(e.target.querySelector('button'),async()=>{await api('sources/rss','POST',{name:$('name').value,feed_url:$('url').value});e.target.reset();await refresh();status('Fonte adicionada.')})};
+refresh().catch(e=>status(e.message));
+</script></body></html>
