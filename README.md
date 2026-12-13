@@ -1,5 +1,7 @@
 # Radar Hunter Community Edition
 
+> Plataforma de código aberto para monitorar ofertas, registrar históricos de preços e comparar oportunidades com dados rastreáveis.
+
 Radar Hunter is an early-stage, self-hosted project for collecting price observations from authorized RSS/Atom feeds, preserving their provenance and tracking changes over time.
 
 **Status:** early development (0.1.1). This is not a production price comparison engine. No verified checkout prices, no automatic purchases and no claim of continuous monitoring.
