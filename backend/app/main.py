@@ -1,11 +1,13 @@
 import asyncio
 import os
 import secrets
+from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Depends, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, HttpUrl
 from app import store
 from app.rss_feed import parse_feed
@@ -32,8 +34,13 @@ def authorize(request: Request):
         supplied = request.headers.get("authorization","")
         if not secrets.compare_digest(supplied.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Token inválido",headers={"WWW-Authenticate":"Bearer"})
-    elif not request.client or request.client.host not in {"127.0.0.1","::1"}:
-        raise HTTPException(403,"Configure RADAR_API_TOKEN; sem token, acesso apenas local.")
+    else:
+        if not request.client or request.client.host not in {"127.0.0.1","::1"}:
+            raise HTTPException(403,"Configure RADAR_API_TOKEN; sem token, acesso apenas local.")
+        if request.method not in {"GET","HEAD","OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin and origin != str(request.base_url).rstrip("/"):
+                raise HTTPException(403,"Origem não autorizada.")
 
 def validate_feed_url(raw_url: str) -> str:
     try:
@@ -105,3 +112,7 @@ def offers(limit:int=Query(100,ge=1,le=500)):
 @app.get("/api/offers/{offer_id}/history",dependencies=[Depends(authorize)])
 def history(offer_id:int):
     return store.offer_history(offer_id)
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse(Path(__file__).with_name("dashboard.html"), headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
